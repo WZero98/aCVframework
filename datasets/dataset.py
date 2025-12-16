@@ -10,7 +10,6 @@ from torch.utils.data import Dataset
 import albumentations as A
 import matplotlib.pyplot as plt
 import matplotlib.patches as patches
-from torchvision.transforms import v2
 
 
 def getimagelabel(path: str) -> str:
@@ -46,48 +45,6 @@ def get_annotations_files(image_path: str, label_path: str) -> pd.DataFrame:
         }
     )
     return df
-
-
-class BrainTumorDataset(Dataset):
-    def __init__(self, annotation_files: pd.DataFrame, path: str, transform: A.BasicTransform | A.BaseCompose = None):
-        """
-        :param annotation_files: a dataframe of images and their labels.
-        :param path: the path where original images locate.
-        :param transform: image transform functions
-        """
-        super().__init__()
-        self.annotation_files = annotation_files
-        self.path = path
-        self.transform = transform
-
-    def __len__(self):
-        return len(self.annotation_files)
-
-    def __getitem__(self, idx):
-        img_name = self.annotation_files.loc[idx, 'image_names']
-        label = self.annotation_files.loc[idx, 'class_labels']
-        # an image only have one bbox
-        bbox = [float(i) for i in self.annotation_files.loc[idx, 'raw_labels'].split()][1:]
-        img_path = os.path.join(self.path, img_name)
-
-        # opencv load image
-        img = cv2.imread(img_path)
-        img = cv2.cvtColor(img, cv2.COLOR_BGR2RGB)
-
-        # if transform is not None
-        if self.transform:
-            label = np.array(label)
-            bbox = np.array(bbox).reshape((1, -1))
-            augmented = self.transform(image=img, bboxes=bbox, labels=label)
-            img = augmented['image']
-            label = augmented['labels']
-            bbox = augmented['bboxes']
-
-        img = torch.tensor(img).permute(2, 0, 1)
-        return img, {
-            'label': label,
-            'bbox': bbox
-        }
 
 
 def show_image(img, bbox=None, label=None, cmap=None):
@@ -126,6 +83,59 @@ def show_image(img, bbox=None, label=None, cmap=None):
     return fig
 
 
+class BrainTumorDataset(Dataset):
+    def __init__(self, annotation_files: pd.DataFrame, path: str, transform: A.BasicTransform | A.BaseCompose = None):
+        """
+        :param annotation_files: a dataframe of images and their labels.
+        :param path: the path where original images locate.
+        :param transform: image transform functions
+        """
+        super().__init__()
+        self.annotation_files = annotation_files
+        self.path = path
+        self.transform = transform
+
+    def __len__(self):
+        return len(self.annotation_files)
+
+    def __getitem__(self, idx):
+        img_name = self.annotation_files.loc[idx, 'image_names']
+        label = self.annotation_files.loc[idx, 'class_labels']
+        label = np.array([label])
+        # an image only have one bbox
+        bbox = [float(i) for i in self.annotation_files.loc[idx, 'raw_labels'].split()[1:]]
+        bbox = np.array(bbox).reshape((1, -1))
+        img_path = os.path.join(self.path, img_name)
+        # opencv load image
+        img = cv2.imread(img_path)
+        img = cv2.cvtColor(img, cv2.COLOR_BGR2RGB)
+
+        # if transform is not None
+        if self.transform:
+            augmented = self.transform(image=img, bboxes=bbox, labels=label)
+            img = augmented['image']
+            label = augmented['labels']
+            bbox = augmented['bboxes']
+
+        img = np.transpose(img, (2, 0, 1))
+
+        if len(bbox) == 0:
+            bbox = np.zeros((1, 4))
+            label = np.zeros((1, ))
+
+        # print(idx, label, bbox)
+
+        # dtype to float
+        img = img.astype(np.float32)
+        label = label.astype(np.float32)
+        bbox = bbox.astype(np.float32)
+
+        return img, {
+            'label': label,
+            'bbox': bbox
+        }
+
+
 if __name__ == '__main__':
     train_df = pd.read_csv('datasets/annotation_files_train.csv')
     # train_df = get_annotations_files(
@@ -133,13 +143,13 @@ if __name__ == '__main__':
     #     'datasets/train/labels'
     # )
     # train_df.to_csv('datasets/annotation_files_train.csv', encoding='utf_8_sig', index=False)
-    test_df = pd.read_csv('datasets/annotation_files_valid.csv')
+    val_df = pd.read_csv('datasets/annotation_files_valid.csv')
 
-    # test_df = get_annotations_files(
+    # val_df = get_annotations_files(
     #     'datasets/valid/images',
     #     'datasets/valid/labels'
     # )
-    # test_df.to_csv('datasets/annotation_files_valid.csv', encoding='utf_8_sig', index=False)
+    # val_df.to_csv('datasets/annotation_files_valid.csv', encoding='utf_8_sig', index=False)
 
     train_dataset = BrainTumorDataset(train_df, 'datasets/train/images', transform=None)
     data = train_dataset[0]
@@ -147,7 +157,7 @@ if __name__ == '__main__':
     y = data[1]
     print(np.max(x))
     img_uint8 = x.astype(np.uint8)
-    plot = show_image(img_uint8, bbox=y['bbox'], label=['negative', 'positive'][y['label']])
+    # plot = show_image(img_uint8, bbox=y['bbox'][0], label=['negative', 'positive'][y['label'][0]])
     # plot.savefig('output.png', bbox_inches='tight')
     # cv2.imwrite("output.png", img_uint8)
 
@@ -158,14 +168,16 @@ if __name__ == '__main__':
         A.RandomResizedCrop(size=(512, 512), scale=(0.7, 1), p=0.7),
         # pixel level transforms
         A.RandomBrightnessContrast((-0.1, 0.2), (-0.3, 0.3), p=0.5),
-        A.ShotNoise((0.05, 0.1), 0.5)
+        A.ShotNoise((0.05, 0.1), 0.5),
+        # resize to (512, 512)
+        A.Resize(512, 512, p=1)
     ],
         bbox_params=A.BboxParams(format='yolo', label_fields=['labels'], min_visibility=0.3),
         seed=128
     )
 
     augmented_dataset = BrainTumorDataset(train_df, 'datasets/train/images', transform_pipeline)
-    data = augmented_dataset[0]
+    data = augmented_dataset[156]
     x = data[0].permute(1, 2, 0).numpy()
     y = data[1]
     img_uint8 = x.astype(np.uint8)

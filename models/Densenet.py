@@ -290,7 +290,7 @@ if __name__ == '__main__':
     densenet_161 = DenseNet(1000, [6, 12, 36, 24], 3, 48)
     print(m_1(x_1).shape)
     print(transition_ly(x_1).shape)
-    print(densenet_121(x_1).shape)
+    print(densenet_201(x_1).shape)
     print(count_parameters(densenet_121))
     print(count_parameters(densenet_169))
     print(count_parameters(densenet_161))
