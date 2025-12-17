@@ -79,8 +79,8 @@ def training_loop(model: nn.Module, train_data: DataLoader, val_data: DataLoader
             optimizer.zero_grad()
             loss.backward()
             optimizer.step()
-
-            print(f"current batch: {batch + 1:>d}")
+            if batch + 1 % 10 == 0:
+                print(f"current batch: {batch + 1:>d}")
 
         avg_loss = total_loss/len(train_data)
         print(f"========= Epoch{epoch + 1}/{epochs} =========: \n")
@@ -95,7 +95,7 @@ def training_loop(model: nn.Module, train_data: DataLoader, val_data: DataLoader
 
         # ====== 监测性能提升 ======
         if val_score > best_score:
-            best_iou = val_score
+            best_score = val_score
             epochs_no_improve = 0
             print(f"  -> Validation metrics score improved.")
         else:
